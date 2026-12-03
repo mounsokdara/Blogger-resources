@@ -1,0 +1,45 @@
+name: New year update (one-shot)
+
+on:
+  schedule:
+    - cron: "5 0 1 1 *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check it's actually next year
+        id: gate
+        run: |
+          YEAR="$(date -u +%Y)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$YEAR" = "2027" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "Not 2027 yet ($YEAR) — nothing to do."
+          fi
+
+      - name: Checkout
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@v4
+
+      - name: Update the repo
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          git config user.name "mounsokdara"
+          git config user.email "mounsokdara@gmail.com"
+          echo "Last auto-update: $(date -u +'%Y-%m-%d %H:%M:%S UTC')" > last-auto-update.txt
+          git add last-auto-update.txt
+          git commit -m "Auto-update for the new year"
+          git push origin HEAD:main
+
+      - name: Delete this workflow file (one-shot)
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          git rm .github/workflows/new-year-update.yml
+          git commit -m "Remove one-shot new-year-update workflow after it fired"
+          git push origin HEAD:main
