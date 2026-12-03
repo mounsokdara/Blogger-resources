@@ -1,0 +1,78 @@
+name: Push updated verify-code system into Darahub (one-shot)
+
+on:
+  schedule:
+    - cron: "10 0 1 1 *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  update-darahub:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check it's actually next year
+        id: gate
+        run: |
+          YEAR="$(date -u +%Y)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$YEAR" = "2027" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "Not 2027 yet ($YEAR) — nothing to do."
+          fi
+
+      - name: Checkout Blogger-resources
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: blogger-resources
+
+      - name: Checkout Darahub
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: mounsokdara/Dara-hub-site
+          token: ${{ secrets.DARAHUB_PAT }}
+          path: darahub
+
+      - name: Copy the updated verify-code files into Darahub
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          set -e
+          LUA_SRC="blogger-resources/lua/Darahub/VerifyHWID.lua"
+          DART_SRC="blogger-resources/dart/Darahub/extras.dart"
+
+          LUA_DEST=$(find darahub/public -iname "VerifyHWID.lua" | head -n1)
+          DART_DEST=$(find darahub/src/lib -iname "extras.dart" | head -n1)
+
+          if [ -z "$LUA_DEST" ] || [ -z "$DART_DEST" ]; then
+            echo "Could not find the matching file(s) in Darahub's current layout — stopping without changing anything."
+            echo "LUA_DEST=$LUA_DEST  DART_DEST=$DART_DEST"
+            exit 1
+          fi
+
+          cp "$LUA_SRC" "$LUA_DEST"
+          cp "$DART_SRC" "$DART_DEST"
+
+          cd darahub
+          git config user.name "mounsokdara"
+          git config user.email "mounsokdara@gmail.com"
+          git add "${LUA_DEST#darahub/}" "${DART_DEST#darahub/}"
+          if git diff --cached --quiet; then
+            echo "Darahub already matches — nothing to commit."
+          else
+            git commit -m "Auto-update verify-code system for the new year"
+            git push origin HEAD:main
+          fi
+
+      - name: Delete this workflow file (one-shot)
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          cd blogger-resources
+          git config user.name "mounsokdara"
+          git config user.email "mounsokdara@gmail.com"
+          git rm .github/workflows/update-darahub.yml
+          git commit -m "Remove one-shot update-darahub workflow after it fired"
+          git push origin HEAD:main
